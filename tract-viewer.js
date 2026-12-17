@@ -112,7 +112,8 @@ async function loadTracts(nv, meshLoader, config) {
     // nifti.vue enumerates every .tck file and passes a colored mesh per file.
     // We do NOT load them all at once - a full tractogram can be several GB.
     // A selectable list lazily loads/unloads each bundle on demand.
-    setupTractSelector(nv, meshLoader, files, createTractControls(nv));
+    // Waits for the first bundle, so the loading card stays up until it is drawn.
+    await setupTractSelector(nv, meshLoader, files, createTractControls(nv), config.groupColors);
     return;
   }
   const controls = createTractControls(nv);
@@ -172,7 +173,7 @@ function previewLabel(shown, total) {
 // browser only ever holds the geometry the user has selected. Works for any
 // storage backend (osiris/local staged task, s3fs, or pub) because each bundle
 // is just a URL fetched when toggled on.
-function setupTractSelector(nv1, meshLoader, meshes, controls) {
+function setupTractSelector(nv1, meshLoader, meshes, controls, groupColors) {
   meshes = meshes.map((spec, index) => {
     const hue = index * 137.508 * Math.PI / 180;
     const color = [0, 2 * Math.PI / 3, 4 * Math.PI / 3].map(phase => Math.round(145 + 100 * Math.cos(hue + phase)));
@@ -216,7 +217,7 @@ function setupTractSelector(nv1, meshLoader, meshes, controls) {
         return;
       }
       loaded.set(spec.url, added);
-      await controls.register(added, { ...look, loadedWith: tractOptions, groupColors: config.groupColors });
+      await controls.register(added, { ...look, loadedWith: tractOptions, groupColors });
     } catch (err) {
       console.error("Error loading tract", spec.name, err);
       if (spec._checkbox) spec._checkbox.checked = false;
@@ -283,14 +284,14 @@ function setupTractSelector(nv1, meshLoader, meshes, controls) {
   if (clrAll) clrAll.onclick = () =>
     meshes.forEach(spec => { spec._checkbox.checked = false; void unloadOne(spec); });
 
-  // kick off the auto-load subset sequentially (avoids hammering the network /
-  // WebGL with many concurrent mesh uploads)
-  (async () => {
+  updateSummary();
+  // load the auto-load subset sequentially (avoids hammering the network /
+  // WebGL with many concurrent mesh uploads); resolves when it is drawn
+  return (async () => {
     for (const spec of meshes) {
       if (autoload.has(spec.url)) await loadOne(spec);
     }
   })();
-  updateSummary();
 }
 
 // Get the tract selector DOM, creating it if index.html doesn't provide it.
